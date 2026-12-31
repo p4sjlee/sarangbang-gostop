@@ -1,0 +1,194 @@
+//! 소리 출력: 겹쳐 나는 효과음과 미리 녹음해 실행 파일에 넣은 음성.
+//! 대사는 assets/lines.tsv, 녹음은 tools/make_voices.py 가 만든 assets/voices.bin
+use crate::game::Rng;
+use crate::gfx::*;
+use crate::sfx::{self, Sfx, RATE};
+use std::ptr::{null, null_mut};
+
+const VOICE_RATE: f32 = 24000.0;
+const LINES: &str = include_str!("../assets/lines.tsv");
+const VOICES: &[u8] = include_bytes!("../assets/voices.bin");
+
+pub struct Line {
+    pub who: usize,
+    pub cue: &'static str,
+    pub text: &'static str,
+    pcm: &'static [u8], // 16비트 리틀 엔디언
+}
+
+impl Line {
+    /// 녹음 길이(초)
+    pub fn secs(&self) -> f32 {
+        self.pcm.len() as f32 / 2.0 / VOICE_RATE
+    }
+}
+
+pub fn lines() -> Vec<Line> {
+    let mut rest = VOICES;
+    let rows = LINES.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
+    rows.map(|l| {
+        let mut f = l.split('\t');
+        let (who, cue, text) = (f.next().unwrap(), f.next().unwrap(), f.next().unwrap());
+        let (len, tail) = rest.split_first_chunk::<4>().expect("voices.bin 이 lines.tsv 와 맞지 않음");
+        let (pcm, tail) = tail.split_at(u32::from_le_bytes(*len) as usize * 2);
+        rest = tail;
+        Line { who: who.parse().unwrap(), cue, text, pcm }
+    })
+    .collect()
+}
+
+pub struct Audio {
+    sfx: u32,
+    voice: u32,
+    /// 말하는 사람과 재생 중인 녹음
+    speech: Option<(usize, &'static [u8])>,
+    pub muted: bool,
+    /// 지금 나고 있는 효과음과 재생 위치
+    playing: Vec<(Vec<f32>, usize)>,
+    /// 미리 채워 두는 효과음 분량(초). 화면이 느리면 늘려서 끊기지 않게 한다
+    ahead: f32,
+    rng: Rng,
+}
+
+fn open(rate: f32) -> u32 {
+    let want = AudioSpec {
+        freq: rate as i32,
+        format: 0x8010, // S16LSB
+        channels: 1,
+        silence: 0,
+        samples: 512,
+        padding: 0,
+        size: 0,
+        callback: null_mut(),
+        userdata: null_mut(),
+    };
+    unsafe {
+        let d = SDL_OpenAudioDevice(null(), 0, &want, null_mut(), 0);
+        if d != 0 {
+            SDL_PauseAudioDevice(d, 0);
+        }
+        d
+    }
+}
+
+impl Audio {
+    pub fn new() -> Audio {
+        let ok = unsafe { SDL_InitSubSystem(0x10) == 0 };
+        if !ok {
+            eprintln!("소리 장치를 열 수 없음: {}", sdl_error());
+        }
+        Audio {
+            sfx: if ok { open(RATE) } else { 0 },
+            voice: if ok { open(VOICE_RATE) } else { 0 },
+            speech: None,
+            muted: false,
+            playing: vec![],
+            ahead: 0.06,
+            rng: Rng::new(99),
+        }
+    }
+
+    pub fn play(&mut self, s: Sfx) {
+        if !self.muted && self.sfx != 0 {
+            self.playing.push((sfx::render(s, &mut self.rng), 0));
+        }
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if self.muted {
+            self.playing.clear();
+            unsafe { SDL_ClearQueuedAudio(self.voice) };
+        }
+    }
+
+    /// 나고 있는 효과음을 섞어 장치에 채운다. 매 프레임 부른다
+    pub fn pump(&mut self, dt: f32) {
+        self.ahead = (dt * 2.5).clamp(0.06, 0.2).max(self.ahead - dt * 0.05);
+        if self.sfx == 0 || self.playing.is_empty() {
+            return;
+        }
+        let queued = unsafe { SDL_GetQueuedAudioSize(self.sfx) } as usize / 2;
+        let need = ((self.ahead * RATE) as usize).saturating_sub(queued);
+        let mut mix = vec![0.0f32; need];
+        for (pcm, pos) in &mut self.playing {
+            for (m, v) in mix.iter_mut().zip(&pcm[*pos..]) {
+                *m += v;
+            }
+            *pos = (*pos + need).min(pcm.len());
+        }
+        self.playing.retain(|(pcm, pos)| *pos < pcm.len());
+        // 말하는 동안에는 효과음을 낮춰 대사가 들리게 한다
+        let talking = self.voice != 0 && unsafe { SDL_GetQueuedAudioSize(self.voice) } > 0;
+        let gain = if talking { 0.6 } else { 0.8 };
+        // 여러 소리가 겹쳐도 깨지지 않게 부드럽게 누른다
+        let out: Vec<i16> = mix.iter().map(|v| ((v * gain).tanh() * 30000.0) as i16).collect();
+        unsafe {
+            SDL_QueueAudio(self.sfx, out.as_ptr().cast(), (out.len() * 2) as u32);
+        }
+    }
+
+    /// 지금 말하는 사람과 그 순간의 말소리 크기(0~1). 입 모양에 쓴다
+    pub fn speaking(&self) -> Option<(usize, f32)> {
+        let (who, pcm) = self.speech?;
+        let left = unsafe { SDL_GetQueuedAudioSize(self.voice) } as usize;
+        if self.muted || left == 0 {
+            return None;
+        }
+        let at = pcm.len().saturating_sub(left) & !1;
+        let near = &pcm[at..(at + 1600).min(pcm.len())]; // 약 0.03초
+        let sum: f32 = near.chunks_exact(2).map(|b| (i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).powi(2)).sum();
+        Some((who, ((sum / 800.0).sqrt() * 4.5).min(1.0)))
+    }
+
+    /// 앞의 말이 아직 남아 있으면 지우지 않고 그 뒤에 잇는다
+    pub fn say(&mut self, line: &Line) {
+        if !self.muted && self.voice != 0 {
+            self.speech = Some((line.who, line.pcm));
+            unsafe {
+                SDL_QueueAudio(self.voice, line.pcm.as_ptr().cast(), line.pcm.len() as u32);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 말이 끝났는데 녹음이 남아 있으면 그동안 게임이 멈춰 보인다
+    #[test]
+    fn lines_end_with_the_voice() {
+        for l in lines() {
+            // 이웃한 표본의 차이만 보면 들리지 않는 낮은 울림은 사라진다
+            let y: Vec<f32> = l.pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32).collect();
+            let d: Vec<f32> = y.windows(2).map(|w| w[1] - w[0]).collect();
+            let loud: Vec<f32> = d.chunks_exact(240).map(|f| (f.iter().map(|v| v * v).sum::<f32>() / 240.0).sqrt()).collect();
+            let mut sorted = loud.clone();
+            sorted.sort_by(f32::total_cmp);
+            let top = sorted[sorted.len() * 95 / 100];
+            let quiet = loud.iter().rev().take_while(|&&v| v < top * 0.05).count() as f32 / 100.0;
+            assert!(quiet < 0.25, "{} 끝에 조용한 부분이 {quiet:.2}초", l.text);
+        }
+    }
+
+    #[test]
+    fn every_line_is_recorded() {
+        let all = lines();
+        assert_eq!(all.iter().map(|l| l.pcm.len() + 4).sum::<usize>(), VOICES.len());
+        for l in &all {
+            let secs = l.secs();
+            assert!((0.3..4.5).contains(&secs), "{} {secs}초", l.text);
+        }
+        let shared = [
+            "shake", "bonus", "bomb", "ppeok", "jjok", "ttadak", "sseul", "gold", "take", "miss", "combo", "go1", "go2",
+            "go3", "go4", "go5", "go6", "chongtong",
+        ];
+        for who in 0..3 {
+            for cue in shared {
+                assert!(all.iter().any(|l| l.who == who && l.cue == cue), "{who} {cue}");
+            }
+        }
+        assert!(all.iter().any(|l| (l.who, l.cue) == (1, "hello")) && all.iter().any(|l| (l.who, l.cue) == (2, "nagari")));
+    }
+}

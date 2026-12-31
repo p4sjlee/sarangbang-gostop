@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=사랑방 고스톱
+Comment=촐랑이, 영감님과 함께 치는 3인 고스톱
+Exec=/usr/games/sarangbang-gostop
+Icon=sarangbang-gostop
+Categories=Game;CardGame;
+StartupWMClass=sarangbang-gostop

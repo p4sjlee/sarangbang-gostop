@@ -1,0 +1,36 @@
+# v 로 시작하는 태그를 올리면 설치 파일을 만들어 릴리스에 붙인다
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libfreetype-dev
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --release
+      - run: tools/build_deb.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist/*.deb, if-no-files-found: error }
+  windows:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: tools/build_windows.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*-setup.exe, if-no-files-found: error }
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "사랑방 고스톱 $GITHUB_REF_NAME" --generate-notes *.deb *-setup.exe
+        env:
+          GH_TOKEN: ${{ github.token }}

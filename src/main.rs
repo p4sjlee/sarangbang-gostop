@@ -82,7 +82,7 @@ fn main() {
         while unsafe { SDL_PollEvent(&mut ev) } != 0 {
             let at = |e: &gfx::Event| gfx.locate(e.u32_at(20) as i32, e.u32_at(24) as i32);
             match ev.kind() {
-                0x100 => break 'run,
+                QUIT => break 'run,
                 0x400 => app.mouse = at(&ev),
                 // 시작 화면에는 단추가 없으니 어디를 눌러도 넘어간다
                 0x401 if intro.is_some() => intro = Some(INTRO),
@@ -98,7 +98,7 @@ fn main() {
                     b'm' => app.audio.toggle_mute(),
                     27 if app.settings => app.settings = false,
                     27 if app.asking.is_some() => app.asking = None,
-                    27 => break 'run,
+                    27 => gfx.minimize(),
                     _ if intro.is_some() => intro = Some(INTRO),
                     b'r' => app.settings = !app.settings,
                     _ => {}
@@ -115,6 +115,14 @@ fn main() {
             if installing && gfx.fullscreen() {
                 gfx.toggle_fullscreen();
             }
+        }
+        // 내려 둔 동안에는 판과 소리를 멈추고 기다린다
+        let minimized = gfx.minimized();
+        app.audio.pause(minimized);
+        if minimized {
+            unsafe { SDL_Delay(50) };
+            last = unsafe { SDL_GetTicks() };
+            continue;
         }
         gfx.fit();
         app.set_view(gfx.view());

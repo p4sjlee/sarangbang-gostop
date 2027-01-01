@@ -279,16 +279,24 @@ let x = 640 + (p as i32 - 1) * 226;
     }
 }
 
-/// 음소거와 최대화면 단추. 규칙 창에서도 맨 위에 보이고, 시작 화면에서는 숨긴다
+/// 음소거, 최소화, 최대화면, 닫기 단추. 규칙 창에서도 맨 위에 보이고, 시작 화면에서는 숨긴다
 pub fn draw_tools(gfx: &Gfx, muted: bool, mouse: (i32, i32)) {
     let full = gfx.fullscreen();
-    for (r, on) in [(mute_button(gfx.view()), muted), (full_button(gfx.view()), false)] {
-        let base = if on { rgb(182, 58, 50) } else { rgb(48, 63, 69) };
-        gfx.round(r.x, r.y, r.w, r.h, 18, if r.has(mouse.0, mouse.1) { scenery::mix(base, WHITE, 0.2) } else { base });
+    let (red, gray) = (rgb(182, 58, 50), rgb(48, 63, 69));
+    let light = |c| scenery::mix(c, WHITE, 0.2);
+    let v = gfx.view();
+    // 닫기는 마우스를 올리면 붉어진다
+    for (r, base, hover) in [
+        (mute_button(v), if muted { red } else { gray }, light(if muted { red } else { gray })),
+        (min_button(v), gray, light(gray)),
+        (full_button(v), gray, light(gray)),
+        (quit_button(v), gray, red),
+    ] {
+        gfx.round(r.x, r.y, r.w, r.h, 18, if r.has(mouse.0, mouse.1) { hover } else { base });
     }
     let mid = |r: Rect| (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
     // 확성기
-    let (x, y) = mid(mute_button(gfx.view()));
+    let (x, y) = mid(mute_button(v));
     gfx.poly(&[(x - 19.0, y - 6.0), (x - 11.0, y - 6.0), (x - 11.0, y + 6.0), (x - 19.0, y + 6.0)], PAPER, false);
     gfx.poly(&[(x - 11.0, y - 6.0), (x - 1.0, y - 15.0), (x - 1.0, y + 15.0), (x - 11.0, y + 6.0)], PAPER, false);
     if muted {
@@ -306,8 +314,16 @@ pub fn draw_tools(gfx: &Gfx, muted: bool, mouse: (i32, i32)) {
             gfx.band(&arc);
         }
     }
+    // 최소화: 아래쪽의 가로줄
+    let (x, y) = mid(min_button(v));
+    gfx.slab(x, y + 11.0, 30.0, 3.5, 0.0, PAPER, false);
+    // 닫기: 가위표
+    let (x, y) = mid(quit_button(v));
+    for a in [45.0, -45.0] {
+        gfx.slab(x, y, 36.0, 3.5, a, PAPER, false);
+    }
     // 네 귀퉁이의 꺾쇠. 최대화면이면 안쪽을 향한다
-    let (x, y) = mid(full_button(gfx.view()));
+    let (x, y) = mid(full_button(v));
     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         let (corner, dir) = if full { (6.0, 1.0) } else { (17.0, -1.0) };
         let (cx, cy) = (x + sx * corner, y + sy * corner);

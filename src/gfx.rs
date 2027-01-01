@@ -64,6 +64,8 @@ extern "C" {
     fn SDL_SetWindowSize(win: Ptr, w: c_int, h: c_int);
     fn SDL_SetWindowPosition(win: Ptr, x: c_int, y: c_int);
     fn SDL_SetWindowFullscreen(w: Ptr, flags: u32) -> c_int;
+    fn SDL_MinimizeWindow(w: Ptr);
+    fn SDL_PushEvent(e: *mut Event) -> c_int;
     fn SDL_GetWindowFlags(w: Ptr) -> u32;
     fn SDL_GetWindowSize(win: Ptr, w: *mut c_int, h: *mut c_int);
     pub fn SDL_CreateRenderer(w: Ptr, index: c_int, flags: u32) -> Ptr;
@@ -177,6 +179,10 @@ extern "C" {
 const CENTER: c_int = 0x2FFF_0000; // 화면 중앙
 /// 테두리 없이 화면 전체를 덮는 창 (SDL_WINDOW_FULLSCREEN_DESKTOP)
 const FULLSCREEN: u32 = 0x1001;
+/// 작업표시줄로 내려간 창 (SDL_WINDOW_MINIMIZED)
+const MINIMIZED: u32 = 0x40;
+/// 프로그램을 끝내라는 이벤트 (SDL_QUIT)
+pub const QUIT: u32 = 0x100;
 const ARGB8888: u32 = 0x1636_2004;
 const ACCESS_STATIC: c_int = 0;
 const ACCESS_TARGET: c_int = 2;
@@ -451,6 +457,21 @@ impl Gfx {
         if unsafe { SDL_SetWindowFullscreen(self.win, flags) } != 0 {
             eprintln!("최대화면을 바꾸지 못했습니다: {}", sdl_error());
         }
+    }
+
+    pub fn minimize(&self) {
+        unsafe { SDL_MinimizeWindow(self.win) };
+    }
+
+    pub fn minimized(&self) -> bool {
+        unsafe { SDL_GetWindowFlags(self.win) & MINIMIZED != 0 }
+    }
+
+    /// 창의 닫기를 누른 것처럼 QUIT 이벤트를 보낸다
+    pub fn close(&self) {
+        let mut ev = Event { raw: [0; 56] };
+        ev.raw[..4].copy_from_slice(&QUIT.to_ne_bytes());
+        unsafe { SDL_PushEvent(&mut ev) };
     }
 
     #[cfg(test)]

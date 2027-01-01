@@ -290,6 +290,38 @@ fn fills_any_window() {
     }
 }
 
+/// 구석의 단추들은 서로 겹치지 않고, 닫기를 누르면 끝내라는 이벤트가, 최소화를 누르면 창이 내려간다
+#[test]
+#[ignore]
+fn corner_buttons() {
+    let gfx = Gfx::new("test", W, H).unwrap();
+    let mut app = App::new(5);
+    let v = gfx.view();
+    let all = [mute_button(v), min_button(v), full_button(v), quit_button(v)];
+    for (i, a) in all.iter().enumerate() {
+        assert!(a.x > hand_right(v) && a.x + a.w <= v.x + v.w && a.y + a.h <= v.y + v.h);
+        assert!(all[..i].iter().all(|b| a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
+    }
+    let quits = || {
+        let mut ev = crate::gfx::Event { raw: [0; 56] };
+        let mut n = 0;
+        while unsafe { SDL_PollEvent(&mut ev) } != 0 {
+            n += (ev.kind() == QUIT) as i32;
+        }
+        n
+    };
+    // 숨긴 창은 내려가지 않으니 먼저 보인다
+    gfx.show(800, 600);
+    quits();
+    assert!(!gfx.minimized());
+    assert!(click_tools(&mut app, &gfx, min_button(v).x + 5, min_button(v).y + 5));
+    assert_eq!(quits(), 0);
+    // 창을 내리지 못하는 dummy 드라이버에서는 상태가 바뀌지 않는다
+    println!("최소화됨: {}", gfx.minimized());
+    assert!(click_tools(&mut app, &gfx, quit_button(v).x + 5, quit_button(v).y + 5));
+    assert_eq!(quits(), 1);
+}
+
 /// 창 없이 모든 효과를 그려 target/effects/*.ppm 으로 남긴다.
 /// SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy cargo test --release -- --include-ignored --test-threads=1
 #[test]

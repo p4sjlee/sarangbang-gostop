@@ -99,10 +99,16 @@ impl App {
     }
 }
 
-/// 새 버전, 음소거, 최대화면 단추를 눌렀으면 처리하고 참을 돌려준다
+/// 새 버전, 음소거, 최소화, 최대화면, 닫기 단추를 눌렀으면 처리하고 참을 돌려준다
 pub fn click_tools(app: &mut App, gfx: &Gfx, x: i32, y: i32) -> bool {
     if mute_button(gfx.view()).has(x, y) {
         app.audio.toggle_mute();
+    } else if min_button(gfx.view()).has(x, y) {
+        // 누르는 소리를 내면 창이 돌아올 때 뒤늦게 들린다
+        gfx.minimize();
+        return true;
+    } else if quit_button(gfx.view()).has(x, y) {
+        gfx.close();
     } else if full_button(gfx.view()).has(x, y) {
         gfx.toggle_fullscreen();
     } else if UPDATE_BUTTON.has(x, y) && app.update_label().is_some() {

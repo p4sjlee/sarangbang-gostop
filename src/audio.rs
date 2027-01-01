@@ -43,6 +43,8 @@ pub struct Audio {
     /// 말하는 사람과 재생 중인 녹음
     speech: Option<(usize, &'static [u8])>,
     pub muted: bool,
+    /// 창을 내려 둔 동안 소리를 멈췄는지. 사용자가 고른 muted 와는 따로다
+    paused: bool,
     /// 지금 나고 있는 효과음과 재생 위치
     playing: Vec<(Vec<f32>, usize)>,
     /// 미리 채워 두는 효과음 분량(초). 화면이 느리면 늘려서 끊기지 않게 한다
@@ -82,6 +84,7 @@ impl Audio {
             voice: if ok { open(VOICE_RATE) } else { 0 },
             speech: None,
             muted: false,
+            paused: false,
             playing: vec![],
             ahead: 0.06,
             rng: Rng::new(99),
@@ -99,6 +102,19 @@ impl Audio {
         if self.muted {
             self.playing.clear();
             unsafe { SDL_ClearQueuedAudio(self.voice) };
+        }
+    }
+
+    /// 나던 소리를 그 자리에서 멈추거나, 멈춘 데서부터 다시 낸다
+    pub fn pause(&mut self, on: bool) {
+        if self.paused == on {
+            return;
+        }
+        self.paused = on;
+        for d in [self.sfx, self.voice] {
+            if d != 0 {
+                unsafe { SDL_PauseAudioDevice(d, on as i32) };
+            }
         }
     }
 
@@ -170,6 +186,34 @@ mod tests {
             let quiet = loud.iter().rev().take_while(|&&v| v < top * 0.05).count() as f32 / 100.0;
             assert!(quiet < 0.25, "{} 끝에 조용한 부분이 {quiet:.2}초", l.text);
         }
+    }
+
+    /// 창을 내리면 하던 말이 멈췄다가 창이 돌아오면 이어지고, 음소거는 고른 대로 남는다
+    #[test]
+    #[ignore]
+    fn pausing_holds_the_voice() {
+        let mut audio = Audio::new();
+        if audio.voice == 0 {
+            // dummy 드라이버는 장치를 하나만 열어 준다
+            audio.voice = audio.sfx;
+        }
+        assert!(audio.voice != 0, "{}", sdl_error());
+        let left = |a: &Audio| unsafe { SDL_GetQueuedAudioSize(a.voice) };
+        let all = lines();
+        audio.say(all.iter().max_by_key(|l| l.pcm.len()).unwrap());
+        audio.pause(true);
+        let held = left(&audio);
+        assert!(held > 0);
+        unsafe { SDL_Delay(300) };
+        assert_eq!(left(&audio), held, "멈췄는데 말이 계속됨");
+        assert!(!audio.muted);
+        audio.pause(false);
+        unsafe { SDL_Delay(300) };
+        assert!(left(&audio) < held, "창이 돌아왔는데 말이 이어지지 않음");
+        audio.toggle_mute();
+        audio.pause(true);
+        audio.pause(false);
+        assert!(audio.muted, "음소거가 풀림");
     }
 
     #[test]

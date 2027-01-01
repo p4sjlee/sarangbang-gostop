@@ -42,12 +42,22 @@ const HAND_STEP: i32 = 78;
 fn my_plate(view: Rect) -> Rect {
     Rect::new(view.x + 20, view.y + view.h - 202, 184, 180)
 }
-/// 오른쪽 아래에 위아래로 놓은 음소거, 최대화면 단추. 손패와 규칙 창에 가리지 않는 자리다
+/// 오른쪽 아래 구석의 단추들. 오른쪽 끝에 위에서부터 최소화, 최대화면, 닫기를 놓고 최소화 왼쪽에 음소거를 둔다.
+/// 손패와 규칙 창, 영감님이 먹은 패에 가리지 않는 자리다
+fn corner_button(view: Rect, col: i32, row: i32) -> Rect {
+    Rect::new(view.x + view.w - 74 - col * 68, view.y + view.h - 72 - row * 68, 60, 60)
+}
 fn mute_button(view: Rect) -> Rect {
-    Rect::new(view.x + view.w - 86, view.y + view.h - 156, 62, 62)
+    corner_button(view, 1, 2)
+}
+fn min_button(view: Rect) -> Rect {
+    corner_button(view, 0, 2)
 }
 fn full_button(view: Rect) -> Rect {
-    Rect::new(view.x + view.w - 86, view.y + view.h - 84, 62, 62)
+    corner_button(view, 0, 1)
+}
+fn quit_button(view: Rect) -> Rect {
+    corner_button(view, 0, 0)
 }
 /// 새 버전을 알리는 단추. 두 상대의 창 사이 맨 위라 패를 가리지 않는다
 const UPDATE_BUTTON: Rect = Rect { x: 460, y: 4, w: 360, h: 44 };

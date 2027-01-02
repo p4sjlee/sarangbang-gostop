@@ -23,6 +23,12 @@ fn save(gfx: &Gfx, dir: &str, name: &str) {
     std::fs::write(format!("{dir}/{name}.ppm"), out).unwrap();
 }
 
+/// 한자리에서 눌렀다 뗀다
+fn tap(app: &mut App, x: i32, y: i32) {
+    app.click(x, y);
+    app.release(x, y);
+}
+
 #[test]
 #[ignore]
 fn render_intro() {
@@ -596,10 +602,10 @@ fn nobody_is_interrupted() {
             Phase::GoStop => App::go_button(),
             _ => continue,
         };
-        app.click(r.x + 5, r.y + 5);
+        tap(&mut app, r.x + 5, r.y + 5);
         if app.asking.is_some() {
             let r = App::shake_button();
-            app.click(r.x + 5, r.y + 5);
+            tap(&mut app, r.x + 5, r.y + 5);
         }
         // 누른 순간 바뀐 단계는 말이 끝난 뒤의 일이다
         state = (app.game.phase, app.game.turn, app.game.deck.len());
@@ -666,7 +672,7 @@ fn bombs_land_one_by_one() {
                 app.update(1.0 / 60.0);
                 app.draw(&mut gfx, &tex, &art, &scene, &faces);
                 save(&gfx, dir, &format!("bomb{who}{n}_aim"));
-                app.click(r.x + 5, r.y + 9);
+                tap(&mut app, r.x + 5, r.y + 9);
             } else {
                 app.update(1.0 / 60.0);
             }
@@ -741,7 +747,7 @@ fn bomb_cards_fill_the_hand() {
             app.mouse = (r.x + 9, r.y + 30);
             app.update(1.0 / 60.0);
             shot(&app, "held");
-            app.click(r.x + 9, r.y + 30);
+            tap(&mut app, r.x + 9, r.y + 30);
         } else {
             shot(&app, "held");
             app.throw_bomb(bomb_card(who, 0));
@@ -1083,7 +1089,7 @@ fn rules_window() {
     let mut app = App::new(5);
     app.audio.muted = true;
     app.new_round();
-    let press = |app: &mut App, r: Rect| app.click(r.x + 5, r.y + 5);
+    let press = |app: &mut App, r: Rect| tap(app, r.x + 5, r.y + 5);
     let plate = my_plate(app.view());
     press(&mut app, plate);
     assert!(app.settings);
@@ -1150,11 +1156,56 @@ fn rules_window() {
     app.game.players[0].taken = taken;
     app.game.deck = deck;
     app.asking = Some(12);
-    app.click(20, 400);
+    tap(&mut app, 20, 400);
     assert_eq!((app.asking, app.game.phase), (None, Phase::Play));
     press(&mut app, r);
     press(&mut app, App::no_shake_button());
     assert_eq!((app.game.phase, app.game.players[0].shakes), (Phase::Flip, 0));
+}
+
+/// 누르고 있는 동안 커서 아래의 손패가 올라오고, 떼면 그 패가 나간다
+#[test]
+#[ignore]
+fn a_card_is_played_on_release() {
+    let mut app = App::new(5);
+    app.audio.muted = true;
+    app.game.turn = 0;
+    app.game.phase = Phase::Play;
+    app.game.players[0].hand = vec![0, 20, 30];
+    app.game.floor = vec![8, 40];
+    // 손에 쥔 패가 다른 곳에도 있으면 자리를 잘못 읽는다
+    app.game.deck = vec![24, 28, 47];
+    for p in 1..PLAYERS {
+        app.game.players[p].hand = vec![];
+    }
+    app.wait = 0.0;
+    let at = |app: &App, i| {
+        let r = app.hand_rect(i);
+        (r.x + 5, r.y + 9)
+    };
+    let y = |app: &App, c| app.layout().iter().find(|s| s.card == c).unwrap().y;
+    let (a, b, out) = (at(&app, 0), at(&app, 1), (20, 400));
+    let rest = (y(&app, 0), y(&app, 20));
+    // 가리키기만 하면 올라오지 않고, 누르지 않고 떼면 나가지 않는다
+    app.mouse = a;
+    assert_eq!((y(&app, 0), y(&app, 20)), rest);
+    app.release(a.0, a.1);
+    // 손패 밖에서 떼거나 규칙 창이 열렸으면 그대로다
+    app.click(a.0, a.1);
+    assert_eq!((y(&app, 0), y(&app, 20)), (rest.0 - 24, rest.1));
+    app.release(out.0, out.1);
+    app.click(a.0, a.1);
+    app.settings = true;
+    app.release(a.0, a.1);
+    app.settings = false;
+    assert_eq!((app.game.phase, app.game.players[0].hand.len()), (Phase::Play, 3));
+    assert_eq!((y(&app, 0), y(&app, 20)), rest);
+    // 누른 채로 옮기면 옮겨 간 패가 대신 올라오고, 떼면 그 패가 나간다
+    app.click(a.0, a.1);
+    app.mouse = b;
+    assert_eq!((y(&app, 0), y(&app, 20)), (rest.0, rest.1 - 24));
+    app.release(b.0, b.1);
+    assert_eq!((app.game.phase, app.game.players[0].hand.clone()), (Phase::Flip, vec![0, 30]));
 }
 
 /// 가운데 창에서 고른 패가 그대로 전해지는지 본다
@@ -1187,7 +1238,7 @@ fn pick_in_window() {
         app.mouse = (r.x + 9, r.y + 9);
         app.draw(&mut gfx, &tex, &art, &scene, &faces);
         save(&gfx, dir, &format!("pick{which}"));
-        app.click(r.x + 9, r.y + 9);
+        tap(&mut app, r.x + 9, r.y + 9);
         assert_eq!(app.game.phase, Phase::Flip);
         app.game.flip();
         app.game.resolve();
@@ -1281,10 +1332,10 @@ fn play_rounds() {
             Phase::GoStop => at(App::go_button()),
             _ => continue,
         };
-        app.click(x, y);
+        tap(&mut app, x, y);
         if app.asking.is_some() {
             let r = if rounds % 2 == 0 { App::shake_button() } else { App::no_shake_button() };
-            app.click(r.x + 5, r.y + 5);
+            tap(&mut app, r.x + 5, r.y + 5);
             asked += 1;
         }
         pair_bombs += (app.game.played.len() == 2) as u32;

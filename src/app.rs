@@ -212,6 +212,8 @@ pub struct App {
     lines: Vec<Line>,
     time: f32,
     pub mouse: (i32, i32),
+    /// 내 차례에 단추를 누른 채로 패를 고르는 중인지
+    holding: bool,
     /// 지금 하는 말이 끝나기까지 남은 시간과, 그 뒤에 차례로 할 말 (lines 의 번호)
     talk: f32,
     speech: std::collections::VecDeque<usize>,
@@ -334,6 +336,7 @@ impl App {
             lines: audio::lines(),
             time: 0.0,
             mouse: (-1, -1),
+            holding: false,
             talk: 0.0,
             speech: Default::default(),
             rules: Rules::default(),
@@ -508,11 +511,11 @@ impl App {
                 match p {
                     0 => {
                         let x = hand_right(self.view()) - (hand.len() as i32 - i) * HAND_STEP;
-                        let hover = self.my_turn() && self.hovered_hand() == Some(c);
+                        let raised = self.raised() == Some(c);
                         // 부채처럼 살짝 휘게 들고, 낼 수 있는 패는 조금 올라온다
                         let off = i as f32 - (hand.len() as f32 - 1.0) / 2.0;
                         let ready = self.my_turn() && g.floor.iter().any(|&f| month(f) == month(c));
-                        let lift = if hover { 24 } else if ready { 12 } else { 0 };
+                        let lift = if raised { 24 } else if ready { 12 } else { 0 };
                         put(c, x, bottom - 136 + (off * off * 1.1) as i32 - lift, 1.22, true);
                     }
                     // 상대는 창 안에서 패를 들고 있다가, 판이 끝나면 크게 펼쳐 보인다
@@ -591,6 +594,11 @@ impl App {
     fn hovered_hand(&self) -> Option<Card> {
         let (x, y) = self.mouse;
         self.held(0).into_iter().enumerate().find(|(i, _)| self.hand_rect(*i).has(x, y)).map(|(_, c)| c)
+    }
+
+    /// 단추를 누른 채 가리켜 들어 올린 손패. 단추를 떼면 이 패가 나간다
+    fn raised(&self) -> Option<Card> {
+        self.hovered_hand().filter(|_| self.holding && self.my_turn() && !self.settings)
     }
 
     /// 가운데 선택 창 속에서 고를 패의 자리

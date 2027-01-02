@@ -34,6 +34,7 @@ impl App {
 
     pub fn click(&mut self, x: i32, y: i32) {
         self.mouse = (x, y);
+        self.holding = false;
         if self.settings {
             return self.click_settings(x, y);
         }
@@ -65,20 +66,7 @@ impl App {
             return;
         }
         match self.game.phase {
-            Phase::Play => {
-                if let Some(c) = self.hovered_hand() {
-                    if is_bomb_card(c) {
-                        return self.throw_bomb(c);
-                    }
-                    if self.game.must_ask_shake(c) {
-                        self.audio.play(Sfx::Click);
-                        self.asking = Some(c);
-                        return;
-                    }
-                    self.wait = 0.55;
-                    self.play_card(c, true);
-                }
-            }
+            Phase::Play => self.holding = true,
             Phase::PickHand | Phase::PickFlip => {
                 if let Some(c) = self.game.choices.iter().copied().find(|&c| self.pick_rect(c).has(x, y)) {
                     self.audio.play(Sfx::Click);
@@ -96,6 +84,24 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// 단추를 떼면 커서 아래에 들려 있던 손패를 낸다. 손패 밖에서 떼면 내지 않는다
+    pub fn release(&mut self, x: i32, y: i32) {
+        self.mouse = (x, y);
+        let raised = self.raised();
+        self.holding = false;
+        let Some(c) = raised else { return };
+        if is_bomb_card(c) {
+            return self.throw_bomb(c);
+        }
+        if self.game.must_ask_shake(c) {
+            self.audio.play(Sfx::Click);
+            self.asking = Some(c);
+            return;
+        }
+        self.wait = 0.55;
+        self.play_card(c, true);
     }
 }
 

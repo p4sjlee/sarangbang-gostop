@@ -6,6 +6,8 @@ use crate::sfx::{self, Sfx, RATE};
 use std::ptr::{null, null_mut};
 
 const VOICE_RATE: f32 = 24000.0;
+/// 소리 장치가 없을 때 다시 열어 보는 간격(초)
+const RETRY: f32 = 2.0;
 const LINES: &str = include_str!("../assets/lines.tsv");
 const VOICES: &[u8] = include_bytes!("../assets/voices.bin");
 
@@ -38,6 +40,10 @@ pub fn lines() -> Vec<Line> {
 }
 
 pub struct Audio {
+    /// SDL 소리 기능이 켜졌는지
+    ready: bool,
+    /// 다음에 장치를 살펴볼 때까지 남은 시간(초)
+    retry: f32,
     sfx: u32,
     voice: u32,
     /// 말하는 사람과 재생 중인 녹음
@@ -52,7 +58,8 @@ pub struct Audio {
     rng: Rng,
 }
 
-fn open(rate: f32) -> u32 {
+/// 시스템 기본 출력 장치를 연다. 못 열면 0
+fn open(rate: f32, paused: bool) -> u32 {
     let want = AudioSpec {
         freq: rate as i32,
         format: 0x8010, // S16LSB
@@ -67,7 +74,7 @@ fn open(rate: f32) -> u32 {
     unsafe {
         let d = SDL_OpenAudioDevice(null(), 0, &want, null_mut(), 0);
         if d != 0 {
-            SDL_PauseAudioDevice(d, 0);
+            SDL_PauseAudioDevice(d, paused as i32);
         }
         d
     }
@@ -75,19 +82,40 @@ fn open(rate: f32) -> u32 {
 
 impl Audio {
     pub fn new() -> Audio {
-        let ok = unsafe { SDL_InitSubSystem(0x10) == 0 };
-        if !ok {
-            eprintln!("소리 장치를 열 수 없음: {}", sdl_error());
-        }
-        Audio {
-            sfx: if ok { open(RATE) } else { 0 },
-            voice: if ok { open(VOICE_RATE) } else { 0 },
+        let mut audio = Audio {
+            ready: false,
+            retry: 0.0,
+            sfx: 0,
+            voice: 0,
             speech: None,
             muted: false,
             paused: false,
             playing: vec![],
             ahead: 0.06,
             rng: Rng::new(99),
+        };
+        audio.connect();
+        if audio.sfx == 0 || audio.voice == 0 {
+            eprintln!("소리 장치를 열 수 없음: {}", sdl_error());
+        }
+        audio
+    }
+
+    /// 열지 못했거나 도중에 끊긴 장치를 다시 연다. 시작할 때 장치가 잠깐 안 열려도 내내 무음이 되지 않게 한다
+    fn connect(&mut self) {
+        self.retry = RETRY;
+        self.ready = self.ready || unsafe { SDL_InitSubSystem(0x10) == 0 };
+        if !self.ready {
+            return;
+        }
+        for (d, rate) in [(&mut self.sfx, RATE), (&mut self.voice, VOICE_RATE)] {
+            // 0(SDL_AUDIO_STOPPED)은 장치가 없거나 끊겼다는 뜻이다. 멈춰 둔 장치는 2
+            if unsafe { SDL_GetAudioDeviceStatus(*d) } == 0 {
+                if *d != 0 {
+                    unsafe { SDL_CloseAudioDevice(*d) };
+                }
+                *d = open(rate, self.paused);
+            }
         }
     }
 
@@ -120,6 +148,10 @@ impl Audio {
 
     /// 나고 있는 효과음을 섞어 장치에 채운다. 매 프레임 부른다
     pub fn pump(&mut self, dt: f32) {
+        self.retry -= dt;
+        if self.retry <= 0.0 {
+            self.connect();
+        }
         self.ahead = (dt * 2.5).clamp(0.06, 0.2).max(self.ahead - dt * 0.05);
         if self.sfx == 0 || self.playing.is_empty() {
             return;
@@ -214,6 +246,29 @@ mod tests {
         audio.pause(true);
         audio.pause(false);
         assert!(audio.muted, "음소거가 풀림");
+    }
+
+    /// 장치가 시작할 때 안 열렸거나 도중에 끊겨도 잠시 뒤 다시 연다
+    #[test]
+    #[ignore]
+    fn a_lost_device_is_reopened() {
+        let mut audio = Audio::new();
+        let alive = |a: &Audio| unsafe { SDL_GetAudioDeviceStatus(a.sfx) } != 0;
+        assert!(alive(&audio), "{}", sdl_error());
+        for forget in [false, true] {
+            unsafe { SDL_CloseAudioDevice(audio.sfx) };
+            if forget {
+                audio.sfx = 0;
+            }
+            assert!(!alive(&audio));
+            audio.pump(RETRY / 2.0);
+            assert!(!alive(&audio), "너무 일찍 다시 열음");
+            audio.pump(RETRY);
+            assert!(alive(&audio), "{}", sdl_error());
+            let same = audio.sfx;
+            audio.pump(RETRY * 2.0);
+            assert_eq!(audio.sfx, same, "멀쩡한 장치를 다시 열음");
+        }
     }
 
     #[test]

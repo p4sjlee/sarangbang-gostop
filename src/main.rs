@@ -94,6 +94,10 @@ fn main() {
                     let (x, y) = at(&ev);
                     app.click(x, y);
                 }
+                0x402 if ev.raw[16] == 1 => {
+                    let (x, y) = at(&ev);
+                    app.release(x, y);
+                }
                 0x300 => match ev.u32_at(20) as u8 {
                     b'm' => app.audio.toggle_mute(),
                     27 if app.settings => app.settings = false,

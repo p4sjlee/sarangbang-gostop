@@ -93,6 +93,8 @@ extern "C" {
     pub fn SDL_GetTicks() -> u32;
     pub fn SDL_Delay(ms: u32);
     pub fn SDL_OpenAudioDevice(dev: *const c_char, capture: c_int, want: *const AudioSpec, got: *mut AudioSpec, allow: c_int) -> u32;
+    pub fn SDL_CloseAudioDevice(dev: u32);
+    pub fn SDL_GetAudioDeviceStatus(dev: u32) -> c_int;
     pub fn SDL_PauseAudioDevice(dev: u32, pause: c_int);
     pub fn SDL_QueueAudio(dev: u32, data: *const c_void, len: u32) -> c_int;
     pub fn SDL_ClearQueuedAudio(dev: u32);
